@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local credentials and wallet material
+.env.*
+!.env.example
+*.pem
+*.key
+wallet*.json
+.solana/

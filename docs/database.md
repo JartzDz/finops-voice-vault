@@ -1,0 +1,25 @@
+# Base de datos
+
+Para una instalación nueva, revisar y aplicar `supabase/migrations/202611270001_initial.sql` en un proyecto Supabase vacío, por SQL Editor o CLI. Crea tablas, índices, RLS sin políticas públicas y cuatro departamentos. La clave de servicio del backend omite RLS: manténgala privada.
+
+Para una base existente, **no aplicar el script de instalación nueva directamente**. Inspeccionar esquema, claves foráneas, políticas, datos, restricciones únicas e índices en PostgreSQL. En particular debe existir una restricción única sobre `recommendations.deduplication_key`, y ninguna restricción antigua debe impedir alertas de distintos meses. Revisar duplicados y nulos y crear una migración incremental específica tras respaldo y revisión. Se revisaron las columnas, restricciones, índices, RLS y políticas proporcionados por el equipo; las diferencias conocidas figuran abajo. No se ha modificado la instancia existente.
+
+La clave actual usa mes UTC, UUID de departamento, tipo y UUID de `cost_usage_id` (o `department` para presupuestos). El upsert ignora duplicados, conservando UUID, estado y valores anteriores: no recalcula recomendaciones persistidas. El análisis solo lectura no escribe. El seed hace upsert por UUID determinista y puede actualizar esos registros; no elimina otros datos. Solo se agregan costos en USD.
+
+## Verificación automatizada
+
+La suite normal es offline: `cd backend && python -m pytest -q`. Para verificar, sin escrituras, que las recomendaciones de noviembre existen y no presentan claves o UUID repetidos, configurar las credenciales del backend y ejecutar `FINOPS_TEST_SUPABASE_READONLY=1 python -m pytest -q tests/integration/test_supabase_readonly.py`. Esta comprobación no confirma las restricciones internas SQL ni demuestra idempotencia real bajo concurrencia. Las pruebas con un doble en memoria comprueban las llamadas del repositorio y la preservación de estados en ese modelo; no sustituyen una prueba de inserción contra una base aislada.
+
+Para validar la migración y deduplicación concurrente sin tocar Supabase, ejecutar `python backend/scripts/test_postgres_migration.py` desde la raíz. Requiere Docker y la imagen `postgres:17-alpine`; crea y elimina su propio contenedor temporal. La prueba verifica PostgreSQL y la semántica de `ON CONFLICT`, no la API PostgREST de la instancia real.
+
+Para revisar la instancia existente, ejecutar `supabase/schema_audit.sql` en el SQL Editor: son consultas de solo lectura sobre tablas, columnas, RLS, restricciones, índices, políticas y claves duplicadas. La clave del SDK no permite por sí sola inspeccionar el catálogo SQL; es necesario acceder al editor o disponer de una conexión PostgreSQL. No ejecutar la migración de instalación nueva en la instancia existente.
+
+## Hallazgos de la instancia existente (índices compartidos por el equipo)
+
+La instancia tiene un índice único sobre `recommendations.deduplication_key`, compatible con el objetivo del upsert. También tiene una restricción única sobre `(cost_usage_id, recommendation_type)`, ausente en la migración de instalación nueva. Esa restricción puede rechazar recomendaciones con el mismo registro de costo y tipo aunque sus claves de deduplicación difieran por período. El dataset actual genera un UUID de costo distinto por período, por lo que esta incompatibilidad potencial no explica un fallo en el escenario verificado. Para alertas presupuestarias `cost_usage_id` es nulo: la unicidad normal de PostgreSQL permite múltiples nulos; su separación por período depende de la clave de deduplicación.
+
+No se ha modificado la restricción existente: antes de proponer una actualización, revisar datos, columnas, restricciones, RLS y políticas con `supabase/schema_audit.sql`, y decidir si se permite reutilizar un registro de costo entre períodos. La lista de índices no demuestra que no existan duplicados, que las columnas tengan las características esperadas o que RLS esté habilitado.
+
+La auditoría compartida confirma RLS habilitado en las cinco tablas y ninguna política declarada; la consulta de duplicados y claves nulas no devolvió filas. El rol privilegiado del backend omite RLS. Las columnas y restricciones FinOps principales concuerdan con el flujo actual. La base existente contiene unicidad adicional para costos por proveedor/recurso/período y para recomendaciones por costo/tipo; la migración nueva no reproduce esas dos restricciones, diferencia intencional pendiente de decisión del equipo. También difieren algunas precisiones `numeric`, longitudes `varchar`, índices y la eliminación en cascada de métricas; no se inspeccionaron las precisiones ni longitudes en el resultado compartido.
+
+En Vault, la base existente exige `idempotency_key` UUID y `amount` no nulo con valor predeterminado cero, y `tx_signature` único. La migración de instalación nueva replica estos requisitos. Los contratos provisionales de Vault exigen ahora UUID para `idempotency_key`, alineado con la base existente. Esto cambia la validación anterior, que aceptaba cualquier cadena; las operaciones siguen devolviendo 501 y la implementación futura debe conservar esta regla.
