@@ -82,7 +82,8 @@ def test_api_contracts_and_admin_guard():
     assert client.get('/openapi.json').status_code == 200
     assert client.get('/api/v1/dashboard?month=13').status_code == 422
     assert client.post('/api/v1/analyze').status_code in (403, 503)
-    assert client.post('/api/v1/voice/command', json={'text': 'hola'}).status_code == 501
+    # Voice needs the FinOps data source and Gemini provider; without local secrets it returns 503.
+    assert client.post('/api/v1/voice/command', json={'text': 'hola'}).status_code == 503
     assert client.get('/api/v1/vault/balance').status_code == 501
     assert client.get('/api/v1/vault/transactions').status_code == 501
     body = {'department_id': str(uuid4()), 'amount': '1.00', 'idempotency_key': str(uuid4()), 'confirmed': True}

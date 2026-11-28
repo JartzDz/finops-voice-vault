@@ -2,7 +2,7 @@
 
 ## IA y voz
 
-`FinOpsEngine.analyze`, `FinOpsQueries` y `FinOpsSimulation.simulate` aceptan repositorios inyectables; usan los modelos de `app.schemas.finops`. El servicio de voz puede consumir la API o estos servicios en backend. Implementar proveedores en `app/services/ai` y conectar `voice/command` respetando `app.schemas.voice`. Devolver intención, mensaje, datos, URL de audio y `requires_confirmation`. La interpretación de voz nunca autoriza una operación financiera: confirmación y autorización deben verificarse por separado. Firecrawl debe consultar solo fuentes públicas.
+`FinOpsEngine.analyze`, `FinOpsQueries` y `FinOpsSimulation.simulate` aceptan repositorios inyectables; usan los modelos de `app.schemas.finops`. Los proveedores de Gemini, ElevenLabs y Firecrawl están en `app/services/ai` y conectados a `voice/command`, `voice/synthesize` y `pricing/oracle`. La interpretación de voz nunca autoriza una operación financiera: confirmación y autorización deben verificarse por separado. Firecrawl consulta únicamente fuentes públicas. Configure las claves en variables de entorno según `backend/.env.example`.
 
 ## Blockchain
 
@@ -10,7 +10,7 @@ Consultar departamentos y recomendaciones mediante API; vincular transacciones p
 
 ## Frontend
 
-Consumir `/api/v1` en el origen configurado; ver [contratos](api-contracts.md) y OpenAPI. Los importes son cadenas: usar aritmética decimal o mostrarlos sin convertirlos a números binarios. Manejar 400, 422, 501 y fallos de red. Configurar `CORS_ORIGINS` en el backend con el origen exacto de Vercel. Los contratos de voz/Vault son 501; no mostrar éxito simulado.
+Consumir `/api/v1` en el origen configurado; ver [contratos](api-contracts.md) y OpenAPI. Los importes son cadenas: usar aritmética decimal o mostrarlos sin convertirlos a números binarios. Manejar 400, 422, 502, 503, 501 y fallos de red. Configurar `CORS_ORIGINS` en el backend con el origen exacto de Vercel. Solo las rutas de Vault siguen provisionales con 501; no mostrar éxito simulado para intenciones de voz.
 
 ```js
 const response = await fetch(`${API_BASE}/simulate`, {
@@ -25,11 +25,11 @@ console.log(simulation.estimated_monthly_savings); // string
 ## Contrato de trabajo para la integración
 
 - **Datos y FinOps:** consultar y simular mediante los servicios o rutas existentes. Los UUID de recomendaciones se obtienen de `/recommendations` después de persistir el análisis; el resultado calculado de `/dashboard` no cambia sus estados.
-- **Voz:** `POST /voice/command` recibe `text`, `language`, `year` y `month`. La respuesta futura sigue `VoiceResponse`; una intención de operación sensible debe marcar `requires_confirmation` y continuar por un mecanismo de autorización independiente.
+- **Voz:** `POST /voice/command` recibe `text`, `language`, `year`, `month` y opcionalmente `synthesize_audio`. Usa el contexto del motor FinOps y Gemini; la síntesis opcional devuelve Base64. `POST /voice/synthesize` acepta texto directo. Una intención sensible marca `requires_confirmation` y requiere un mecanismo de autorización independiente.
 - **Vault:** la fuente prevista de una transferencia es la cuenta de tokens controlada por el Vault; el backend de blockchain resolverá el destino autorizado del departamento mediante una configuración o asociación confiable. El cliente no elige arbitrariamente una cuenta ni recibe claves privadas. La representación de esas asociaciones y la autoridad/firma son decisiones de implementación de blockchain y deben documentarse antes de habilitar operaciones. No se presupone una dirección ni saldo.
 - **Transferencia:** `department_id` y `idempotency_key` son UUID; `recommendation_id` es opcional y `amount` es un decimal positivo expresado como cadena. La clave se genera una vez por intención y se conserva durante los reintentos. `confirmed` registra la intención, pero no constituye autorización.
 - **Congelamiento:** `department_id`, `freeze`, `reason`, `idempotency_key` y `confirmed` forman la solicitud. El equipo blockchain debe definir explícitamente el alcance real del congelamiento y las autoridades SPL antes de implementarlo.
-- **Errores:** 422 indica entrada inválida, 400 selección de simulación inválida, 503 servicio de datos no disponible y 501 integración aún no implementada. Las rutas 501 no representan una operación ejecutada.
+- **Errores:** 422 indica entrada inválida, 400 selección de simulación inválida, 502 proveedor externo no disponible, 503 credenciales o servicios necesarios no configurados y 501 integración Vault aún no implementada. Ninguna intención de voz representa una operación ejecutada.
 
 Ejemplo de contrato de transferencia (actualmente devuelve 501):
 

@@ -5,7 +5,7 @@ flowchart LR
   UI[React: integrante 4] --> API[FastAPI]
   API --> FIN[Reglas, consultas y simulación]
   FIN --> DB[(Supabase PostgreSQL)]
-  API -. contrato 501 .-> VOICE[Voz e IA: integrante 2]
+  API --> VOICE[Voz e IA: Gemini, ElevenLabs, Firecrawl]
   API -. contrato 501 .-> VAULT[Solana Devnet: integrante 3]
 ```
 
