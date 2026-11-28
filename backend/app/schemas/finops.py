@@ -223,3 +223,9 @@ class SimulationResponse(BaseModel):
     departments: list[DepartmentSimulation]
 
     disclaimer: str
+
+
+class AnalyzeResponse(BaseModel):
+    summary: FinOpsSummary
+    persisted_count: int
+    recommendations: list[Recommendation]

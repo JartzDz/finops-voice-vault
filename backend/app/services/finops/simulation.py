@@ -145,7 +145,17 @@ class FinOpsSimulation:
                 cost.effective_cost
             )
 
+        costs_by_id = {cost.id: cost for cost in costs}
+        seen_cost_ids = set()
         for recommendation in selected:
+            cost = costs_by_id.get(recommendation.cost_usage_id)
+            if cost is None or cost.department_id != recommendation.department_id:
+                raise ValueError("Recommendation refers to an unavailable cost")
+            if cost.id in seen_cost_ids:
+                raise ValueError("Multiple recommendations refer to the same cost")
+            seen_cost_ids.add(cost.id)
+            if recommendation.estimated_monthly_savings > max(cost.effective_cost, Decimal("0")):
+                raise ValueError("Recommendation savings exceed the associated cost")
 
             savings_by_department[
                 recommendation.department_id

@@ -1,13 +1,17 @@
 
 from datetime import datetime, timezone
+import secrets
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Depends, HTTPException
+from fastapi import APIRouter, Query, Depends, HTTPException, Header
+
+from app.core.config import settings
 
 from app.services.finops.engine import FinOpsEngine
 from app.services.finops.queries import FinOpsQueries
 
 from app.schemas.finops import (
+    AnalyzeResponse,
     FinOpsSummary,
     CostsResponse,
     DepartmentsResponse,
@@ -126,3 +130,16 @@ def simulate_costs(request: SimulationRequest):
             status_code=400,
             detail=str(error)
         ) from error
+
+
+def require_admin_key(x_admin_key: str | None = Header(default=None)) -> None:
+    if not settings.ADMIN_API_KEY:
+        raise HTTPException(status_code=503, detail="Administrative access is not configured")
+    if not x_admin_key or not secrets.compare_digest(x_admin_key, settings.ADMIN_API_KEY):
+        raise HTTPException(status_code=403, detail="Invalid administrative credentials")
+
+
+@router.post("/analyze", response_model=AnalyzeResponse, dependencies=[Depends(require_admin_key)])
+def analyze(period_start: datetime = Depends(get_period)):
+    analysis, saved = FinOpsEngine().analyze_and_save(period_start)
+    return AnalyzeResponse(summary=analysis.summary, persisted_count=len(saved), recommendations=saved)

@@ -101,6 +101,11 @@ class FinOpsRepository:
         period_start: datetime
     ) -> list[Recommendation]:
 
+        if period_start.tzinfo is None or period_start.utcoffset() is None:
+            raise ValueError("period_start must include a timezone")
+        period_start = period_start.astimezone(timezone.utc)
+        if period_start.day != 1 or any((period_start.hour, period_start.minute, period_start.second, period_start.microsecond)):
+            raise ValueError("period_start must be the start of a month in UTC")
         if not recommendations:
             return []
 
