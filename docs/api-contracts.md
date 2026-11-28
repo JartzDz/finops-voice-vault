@@ -10,11 +10,13 @@ Base local: `http://localhost:8000/api/v1`. Swagger y `/openapi.json` son la ref
 | GET /recommendations | `department_id`, `recommendation_type`, `severity`, `status`; registros persistidos |
 | POST /simulate | JSON con `year`, `month`, `department_id`, `recommendation_ids`, `recommendation_types`, `projection_months` (1–36) |
 | POST /analyze | `year`, `month`; requiere cabecera `X-Admin-Key`, devuelve resumen y registros persistidos |
-| POST /voice/command | Contrato provisional, 501 |
+| POST /voice/command | Interpreta voz con Gemini y responde con contexto FinOps; acciones sensibles requieren confirmación |
+| POST /voice/synthesize | Sintetiza texto con ElevenLabs y devuelve audio Base64 |
+| POST /pricing/oracle | Busca y extrae precios públicos con Firecrawl |
 | GET /vault/balance, /vault/transactions | Contratos provisionales, 501 |
 | POST /vault/transfer, /vault/freeze | Contratos provisionales, 501 |
 
-Los filtros de lectura se combinan con año y mes. Los UUID y enums inválidos devuelven 422; selección inválida de simulación devuelve 400. El análisis devuelve 503 si la clave administrativa no está configurada y 403 si es incorrecta. La simulación solo considera recomendaciones pendientes o aprobadas de cómputo y discos, y no cambia datos. Si existen varias recomendaciones para el mismo costo o un ahorro supera ese costo, rechaza la simulación.
+Los filtros de lectura se combinan con año y mes. Los UUID y enums inválidos devuelven 422; selección inválida de simulación devuelve 400. Los proveedores externos devuelven 503 si no tienen claves y 502 si fallan. El análisis devuelve 503 si la clave administrativa no está configurada y 403 si es incorrecta. La simulación solo considera recomendaciones pendientes o aprobadas de cómputo y discos, y no cambia datos. Si existen varias recomendaciones para el mismo costo o un ahorro supera ese costo, rechaza la simulación.
 
 ```bash
 curl 'http://localhost:8000/api/v1/dashboard?year=2026&month=11'
