@@ -1,30 +1,45 @@
-from fastapi import APIRouter, HTTPException
+from uuid import UUID
 
-from app.schemas.vault import FreezeRequest, TransferRequest, VaultBalance, VaultTransaction
+from fastapi import APIRouter, Depends, Query, Response
 
-router = APIRouter(prefix="/vault", tags=["Vault"])
-NOT_IMPLEMENTED = {501: {"description": "Vault integration not implemented"}}
-
-
-def unavailable():
-    raise HTTPException(status_code=501, detail="Vault integration not implemented")
+from app.api.dependencies import require_admin_key
+from app.schemas.vault import FreezeRequest, TransactionStatus, TransferRequest, VaultBalance, VaultTransaction
+from app.services.vault_service import VaultService
 
 
-@router.get("/balance", response_model=VaultBalance, responses=NOT_IMPLEMENTED)
-def balance():
-    return unavailable()
+router = APIRouter(prefix="/vault", tags=["Vault"], dependencies=[Depends(require_admin_key)])
+MUTATION_RESPONSES = {
+    202: {"model": VaultTransaction, "description": "Waiting for Solana finality"},
+    409: {"description": "Idempotency conflict or incompatible vault state"},
+}
 
 
-@router.post("/transfer", response_model=VaultTransaction, responses=NOT_IMPLEMENTED)
-def transfer(request: TransferRequest):
-    return unavailable()
+@router.get("/balance", response_model=VaultBalance)
+def balance() -> VaultBalance:
+    return VaultService().balance()
 
 
-@router.post("/freeze", response_model=VaultTransaction, responses=NOT_IMPLEMENTED)
-def freeze(request: FreezeRequest):
-    return unavailable()
+@router.post("/transfer", response_model=VaultTransaction, responses=MUTATION_RESPONSES)
+def transfer(request: TransferRequest, response: Response) -> VaultTransaction:
+    return execute(request, response)
 
 
-@router.get("/transactions", response_model=list[VaultTransaction], responses=NOT_IMPLEMENTED)
-def transactions():
-    return unavailable()
+@router.post("/freeze", response_model=VaultTransaction, responses=MUTATION_RESPONSES)
+def freeze(request: FreezeRequest, response: Response) -> VaultTransaction:
+    return execute(request, response)
+
+
+@router.get("/transactions", response_model=list[VaultTransaction])
+def transactions(
+    department_id: UUID | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[VaultTransaction]:
+    return VaultService().transactions(department_id, limit, offset)
+
+
+def execute(request: TransferRequest | FreezeRequest, response: Response) -> VaultTransaction:
+    result = VaultService().execute(request)
+    if result.status == TransactionStatus.PENDING:
+        response.status_code = 202
+    return result

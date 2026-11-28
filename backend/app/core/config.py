@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +10,10 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SUPABASE_SECRET_KEY: str = ""
     ADMIN_API_KEY: str = ""
+    SOLANA_RPC_URL: str = "https://api.devnet.solana.com"
+    SOLANA_VAULT_PRIVATE_KEY: SecretStr = SecretStr("")
+    SOLANA_SAVINGS_PUBLIC_KEY: str = ""
+    SOLANA_USDC_MINT: str = ""
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_VOICE_ID: str = ""
     ELEVENLABS_MODEL_ID: str = "eleven_multilingual_v2"

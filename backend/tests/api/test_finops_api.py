@@ -72,12 +72,14 @@ def test_data_service_errors_do_not_expose_details(api, monkeypatch):
 
 def test_vault_idempotency_contract(api):
     client, _ = api
+    headers = {'X-Admin-Key': 'test-key'}
     request = {'department_id': str(uuid4()), 'amount': '10.00', 'idempotency_key': str(uuid4()), 'confirmed': True}
-    assert client.post('/api/v1/vault/transfer', json=request).status_code == 501
-    assert client.post('/api/v1/vault/transfer', json={**request, 'idempotency_key': 'invalid'}).status_code == 422
+    assert client.post('/api/v1/vault/transfer', json=request).status_code == 403
+    for invalid in ({'idempotency_key': 'invalid'}, {'amount': 10}, {'amount': '0.0000001'}, {'amount': '-1'}):
+        assert client.post('/api/v1/vault/transfer', json={**request, **invalid}, headers=headers).status_code == 422
     freeze = {'department_id': str(uuid4()), 'freeze': True, 'reason': 'test', 'idempotency_key': str(uuid4()), 'confirmed': True}
-    assert client.post('/api/v1/vault/freeze', json=freeze).status_code == 501
-    assert client.post('/api/v1/vault/freeze', json={**freeze, 'idempotency_key': 'invalid'}).status_code == 422
+    assert client.post('/api/v1/vault/freeze', json=freeze).status_code == 403
+    assert client.post('/api/v1/vault/freeze', json={**freeze, 'idempotency_key': 'invalid'}, headers=headers).status_code == 422
     schema = client.get('/openapi.json').json()['components']['schemas']
     assert schema['TransferRequest']['properties']['idempotency_key']['format'] == 'uuid'
     assert schema['FreezeRequest']['properties']['idempotency_key']['format'] == 'uuid'

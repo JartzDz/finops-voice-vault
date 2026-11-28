@@ -6,11 +6,19 @@
 
 ## Blockchain
 
-Consultar departamentos y recomendaciones mediante API; vincular transacciones por `department_id` y `recommendation_id` opcional. `vault_transactions` contiene acción, importe, cuentas, clave de idempotencia, firma, URL, estado y fechas. Completar los cuatro endpoints y sus contratos, validando identidad, autorización, confirmación explícita, saldo, mint, red, precisión, límites y propiedad de cuentas. La clave `idempotency_key` es un UUID generado por el cliente una sola vez por operación y reutilizado en cada reintento; su unicidad debe imponerse en la base. Reutilizar la clave con un contenido distinto debe producir un conflicto controlado. La idempotencia debe persistir antes del envío y resolver reintentos y resultados inciertos sin repetir transferencias. Definir y documentar la cuenta fuente, destino y autoridad; actualmente no están decididas. No suponer saldo ni firma. El valor `confirmed` del cliente no es autorización.
+1. Aplique la [migración incremental de Vault](../supabase/migrations/202611280001_vault_idempotency.sql) en Supabase. Para una base vacía, primero aplique la migración inicial.
+2. Desde `backend/`, instale `requirements.txt` y configure las variables de `.env.example`. Wallet 1 requiere SOL de Devnet y su keypair en Base58 o como arreglo JSON de Solana CLI. Wallet 2 solo requiere su clave pública. El backend verifica el hash génesis del RPC.
+3. Desde `backend/`, ejecute `python -m scripts.setup_devnet_usdc`. El script crea en una sola transacción el mint SPL USDC-Test de seis decimales, sus metadatos y las dos cuentas asociadas, y acuña 500 USDC-Test en Wallet 1. Guarde el valor impreso de `SOLANA_USDC_MINT` en `.env`. Una segunda ejecución recupera el mint existente.
+
+Wallet 1 firma y paga las comisiones. Para todos los departamentos, la fuente y el destino son las cuentas SPL asociadas de Wallet 1 y de Wallet 2, respectivamente, para `SOLANA_USDC_MINT`. `department_id` y el `recommendation_id` opcional vinculan el registro con FinOps. La dirección de destino se configura en el servidor.
+
+Wallet 1 también es la autoridad SPL de congelamiento del mint. El Kill-Switch congela las dos cuentas asociadas de USDC-Test, bloqueando transferencias y quema de esos tokens. `freeze: false` reactiva sus operaciones. El alcance se limita a esas dos cuentas SPL. `department_id` y `reason` quedan en la auditoría de Supabase.
+
+Genere un UUID por operación y conserve el payload para reintentos. Supabase reserva la clave de forma única junto con el payload y los bytes de la transacción firmada antes del envío. El servidor consulta el estado de esa firma y solo puede reenviar esos mismos bytes. Si el blockhash vence sin registro, verifique la firma y el saldo antes de iniciar otra operación con un UUID nuevo. [Confirmación y expiración en Solana](https://solana.com/developers/docs/core/transactions/confirmation)
 
 ## Frontend
 
-Consumir `/api/v1` en el origen configurado; ver [contratos](api-contracts.md) y OpenAPI. Los importes son cadenas: usar aritmética decimal o mostrarlos sin convertirlos a números binarios. Manejar 400, 422, 502, 503, 501 y fallos de red. Configurar `CORS_ORIGINS` en el backend con el origen exacto de Vercel. Solo las rutas de Vault siguen provisionales con 501; no mostrar éxito simulado para intenciones de voz.
+Consuma `/api/v1` en el origen configurado. Los importes son cadenas y se pueden mostrar directamente o procesar con aritmética decimal. Maneje 202, 400, 403, 409, 422, 502, 503 y los fallos de red. Configure `CORS_ORIGINS` en el backend con el origen exacto de Vercel. La interfaz debe consultar las operaciones de Vault mediante un servicio de confianza que mantenga privada la clave administrativa. [Contratos HTTP](api-contracts.md)
 
 ```js
 const response = await fetch(`${API_BASE}/simulate`, {
@@ -26,12 +34,8 @@ console.log(simulation.estimated_monthly_savings); // string
 
 - **Datos y FinOps:** consultar y simular mediante los servicios o rutas existentes. Los UUID de recomendaciones se obtienen de `/recommendations` después de persistir el análisis; el resultado calculado de `/dashboard` no cambia sus estados.
 - **Voz:** `POST /voice/command` recibe `text`, `language`, `year`, `month` y opcionalmente `synthesize_audio`. Usa el contexto del motor FinOps y Gemini; la síntesis opcional devuelve Base64. `POST /voice/synthesize` acepta texto directo. Una intención sensible marca `requires_confirmation` y requiere un mecanismo de autorización independiente.
-- **Vault:** la fuente prevista de una transferencia es la cuenta de tokens controlada por el Vault; el backend de blockchain resolverá el destino autorizado del departamento mediante una configuración o asociación confiable. El cliente no elige arbitrariamente una cuenta ni recibe claves privadas. La representación de esas asociaciones y la autoridad/firma son decisiones de implementación de blockchain y deben documentarse antes de habilitar operaciones. No se presupone una dirección ni saldo.
-- **Transferencia:** `department_id` y `idempotency_key` son UUID; `recommendation_id` es opcional y `amount` es un decimal positivo expresado como cadena. La clave se genera una vez por intención y se conserva durante los reintentos. `confirmed` registra la intención, pero no constituye autorización.
-- **Congelamiento:** `department_id`, `freeze`, `reason`, `idempotency_key` y `confirmed` forman la solicitud. El equipo blockchain debe definir explícitamente el alcance real del congelamiento y las autoridades SPL antes de implementarlo.
-- **Errores:** 422 indica entrada inválida, 400 selección de simulación inválida, 502 proveedor externo no disponible, 503 credenciales o servicios necesarios no configurados y 501 integración Vault aún no implementada. Ninguna intención de voz representa una operación ejecutada.
 
-Ejemplo de contrato de transferencia (actualmente devuelve 501):
+Solicitud de transferencia con cabecera `X-Admin-Key`.
 
 ```json
 {
