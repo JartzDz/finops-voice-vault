@@ -294,7 +294,6 @@ def detect_cost_anomalies(
 
     return recommendations
 
-
 def detect_budget_exceeded(
     costs: list[CostRecord],
     departments: list[Department],
@@ -307,13 +306,12 @@ def detect_budget_exceeded(
         lambda: Decimal("0.00")
     )
 
-    # Acumular el gasto mensual por departamento.
+    # Acumular los costos mensuales en USD.
     for cost in costs:
 
         if cost.billing_period_start != period_start:
             continue
 
-        # Los presupuestos del MVP estan expresados en USD.
         if cost.billing_currency != "USD":
             continue
 
@@ -321,24 +319,21 @@ def detect_budget_exceeded(
             cost.effective_cost
         )
 
-    # Comparar el consumo con el presupuesto.
+    # Comparar el gasto con el presupuesto asignado.
     for department in departments:
 
         budget = department.monthly_budget
+        spending = spending_by_department[department.id]
 
-        current_spending = spending_by_department[
-            department.id
-        ]
-
-        if current_spending <= budget:
+        if spending <= budget:
             continue
 
-        excess = current_spending - budget
+        excess = spending - budget
 
         if budget > 0:
 
             utilization = (
-                current_spending / budget
+                spending / budget
             ) * Decimal("100")
 
             utilization_text = f"{utilization:.2f}%"
@@ -353,31 +348,30 @@ def detect_budget_exceeded(
             utilization_text = "N/A (zero budget)"
             severity = Severity.HIGH
 
-        recommendation = RecommendationCreate(
-            department_id=department.id,
+        recommendations.append(
+            RecommendationCreate(
+                department_id=department.id,
+                cost_usage_id=None,
 
-            cost_usage_id=None,
+                recommendation_type=(
+                    RecommendationType.BUDGET_EXCEEDED
+                ),
 
-            recommendation_type=(
-                RecommendationType.BUDGET_EXCEEDED
-            ),
+                description=(
+                    f"Department {department.name} has "
+                    f"exceeded its monthly budget. "
+                    f"Budget: ${budget:.2f}. "
+                    f"Current spending: ${spending:.2f}. "
+                    f"Budget utilization: {utilization_text}. "
+                    f"Budget exceeded by ${excess:.2f}. "
+                    f"Review spending and consider "
+                    f"budget protection measures."
+                ),
 
-            description=(
-                f"Department {department.name} has "
-                f"exceeded its monthly budget. "
-                f"Budget: ${budget:.2f}. "
-                f"Current spending: ${current_spending:.2f}. "
-                f"Budget utilization: {utilization_text}. "
-                f"Budget exceeded by ${excess:.2f}. "
-                f"Review spending and consider "
-                f"budget protection measures."
-            ),
+                estimated_monthly_savings=Decimal("0.00"),
 
-            estimated_monthly_savings=Decimal("0.00"),
-
-            severity=severity
+                severity=severity
+            )
         )
-
-        recommendations.append(recommendation)
 
     return recommendations

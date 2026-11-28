@@ -1,129 +1,46 @@
 
 from datetime import datetime
-from decimal import Decimal
 
-from app.core.config import settings
-from app.repositories.finops_repository import FinOpsRepository
-
-from app.services.finops.rules import (
-    detect_underutilized_compute,
-    detect_orphan_resources,
-    detect_cost_anomalies,
-    detect_budget_exceeded
-)
-
-
-def print_recommendations(title, recommendations):
-
-    print("\n" + "=" * 50)
-    print(title)
-    print("=" * 50)
-
-    for index, recommendation in enumerate(
-        recommendations, start=1
-    ):
-        print(f"\nRecomendacion #{index}")
-        print(recommendation.description)
-        print(f"Severidad: {recommendation.severity.value}")
-
-        print(
-            f"Ahorro mensual: "
-            f"${recommendation.estimated_monthly_savings:,.2f}"
-        )
-
-    total = sum(
-        (
-            recommendation.estimated_monthly_savings
-            for recommendation in recommendations
-        ),
-        Decimal("0.00")
-    )
-
-    print(f"\nRecursos detectados: {len(recommendations)}")
-    print(f"Ahorro mensual potencial: ${total:,.2f}")
-
-    return total
+from app.services.finops.engine import FinOpsEngine
 
 
 def main():
 
-    repository = FinOpsRepository()
-
-    departments = repository.get_departments()
-    costs = repository.get_cost_records()
-    metrics = repository.get_resource_metrics()
+    engine = FinOpsEngine()
 
     period_start = datetime.fromisoformat(
         "2026-11-01T00:00:00+00:00"
     )
 
-    underutilized = detect_underutilized_compute(
-        costs=costs,
-        metrics=metrics,
-        period_start=period_start,
-        cpu_threshold=Decimal(str(settings.CPU_THRESHOLD)),
-        savings_rate=Decimal(
-            str(settings.RIGHTSIZING_SAVINGS_RATE)
-        )
-    )
+    result = engine.analyze(period_start)
 
-    orphan_resources = detect_orphan_resources(
-        costs=costs,
-        metrics=metrics,
-        period_start=period_start
-    )
+    summary = result.summary
 
-    cost_anomalies = detect_cost_anomalies(
-        costs=costs,
-        period_start=period_start,
-        anomaly_threshold=Decimal(
-            str(settings.ANOMALY_THRESHOLD)
-        )
-    )
+    print("=" * 55)
+    print("FINOPS VOICE VAULT - ANALYSIS")
+    print("=" * 55)
 
-    budget_alerts = detect_budget_exceeded(
-        costs=costs,
-        departments=departments,
-        period_start=period_start
-    )
+    print(f"Periodo: {summary.period_start:%Y-%m}")
 
-    compute_savings = print_recommendations(
-        "UNDERUTILIZED COMPUTE",
-        underutilized
-    )
+    print(f"Costo total: ${summary.total_cost:,.2f}")
+    print(f"Presupuesto total: ${summary.total_budget:,.2f}")
 
-    orphan_savings = print_recommendations(
-        "ORPHAN RESOURCES",
-        orphan_resources
-    )
+    print("\nDETECCIONES")
 
-    cost_savings = print_recommendations(
-        "COST ANOMALIES",
-        cost_anomalies
-    )
-    
-    
+    print(f"Servidores subutilizados: {summary.underutilized_compute}")
+    print(f"Discos huerfanos: {summary.orphan_resources}")
+    print(f"Anomalias de costos: {summary.cost_anomalies}")
+    print(f"Presupuestos excedidos: {summary.budget_exceeded}")
 
-    total_savings = compute_savings + orphan_savings
+    print(f"Total recomendaciones: {summary.total_recommendations}")
 
-    total_recommendations = (
-        len(underutilized)
-        + len(orphan_resources)
-        + len(cost_anomalies)
-    )
+    print("\nAHORRO POTENCIAL")
 
-    print("\n" + "=" * 50)
-    print("FINOPS ENGINE - SUMMARY")
-    print("=" * 50)
+    print(f"Mensual: ${summary.estimated_monthly_savings:,.2f}")
+    print(f"Anual: ${summary.estimated_annual_savings:,.2f}")
 
-    print(f"Servidores subutilizados: {len(underutilized)}")
-    print(f"Discos huerfanos: {len(orphan_resources)}")
-    print(f"Anomalias de costos: {len(cost_anomalies)}")
-
-    print(f"Total recomendaciones: {total_recommendations}")
-
-    print(f"Ahorro mensual potencial: ${total_savings:,.2f}")
-    print(f"Ahorro anual proyectado: ${total_savings * 12:,.2f}")
+    print("\nRESPUESTA JSON")
+    print(result.model_dump_json(indent=2))
 
 
 if __name__ == "__main__":
