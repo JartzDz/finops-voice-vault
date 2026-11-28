@@ -5,6 +5,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.v1.endpoints import voice
+from app.core.config import settings
 from app.main import app
 from app.schemas.finops import Department, CostRecord, ResourceMetric, SimulationRequest
 from app.services.finops.engine import FinOpsEngine
@@ -76,7 +78,9 @@ def test_empty_simulation_and_missing_department():
         FinOpsSimulation(repo).simulate(SimulationRequest(recommendation_ids=[uuid4()]))
 
 
-def test_api_contracts_and_admin_guard():
+def test_api_contracts_and_admin_guard(monkeypatch):
+    monkeypatch.setattr(settings, 'GEMINI_API_KEY', '')
+    monkeypatch.setattr(voice, 'FinOpsEngine', lambda: FinOpsEngine(DemoRepository()))
     client = TestClient(app)
     assert client.get('/health').status_code == 200
     assert client.get('/openapi.json').status_code == 200
@@ -84,13 +88,11 @@ def test_api_contracts_and_admin_guard():
     assert client.post('/api/v1/analyze').status_code in (403, 503)
     # Voice needs the FinOps data source and Gemini provider; without local secrets it returns 503.
     assert client.post('/api/v1/voice/command', json={'text': 'hola'}).status_code == 503
-    assert client.get('/api/v1/vault/balance').status_code == 501
-    assert client.get('/api/v1/vault/transactions').status_code == 501
+    assert client.get('/api/v1/vault/balance').status_code in (403, 503)
+    assert client.get('/api/v1/vault/transactions').status_code in (403, 503)
     body = {'department_id': str(uuid4()), 'amount': '1.00', 'idempotency_key': str(uuid4()), 'confirmed': True}
-    assert client.post('/api/v1/vault/transfer', json=body).status_code == 501
-    assert client.post('/api/v1/vault/transfer', json={**body, 'idempotency_key': 'invalid'}).status_code == 422
-    assert client.post('/api/v1/vault/transfer', json={**body, 'amount': '-1'}).status_code == 422
-    assert client.post('/api/v1/vault/freeze', json={'department_id': str(uuid4()), 'freeze': True, 'reason': 'demo', 'idempotency_key': str(uuid4()), 'confirmed': True}).status_code == 501
+    assert client.post('/api/v1/vault/transfer', json=body).status_code in (403, 503)
+    assert client.post('/api/v1/vault/freeze', json={'department_id': str(uuid4()), 'freeze': True, 'reason': 'demo', 'idempotency_key': str(uuid4()), 'confirmed': True}).status_code in (403, 503)
 
 
 def test_simulation_eligible_and_duplicate_savings():

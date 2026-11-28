@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.v1.router import api_router
+from app.services.solana.client import VaultError
 
 
 app = FastAPI(
@@ -26,6 +27,11 @@ app = FastAPI(
 
 
 logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(VaultError)
+async def vault_error(request: Request, exc: VaultError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 @app.exception_handler(SupabaseNotConfigured)
