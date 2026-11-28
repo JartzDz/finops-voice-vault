@@ -1,5 +1,12 @@
 
-from fastapi import FastAPI
+import logging
+
+import httpx
+from postgrest.exceptions import APIError
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.core.database import SupabaseNotConfigured
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -16,6 +23,23 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc"
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(SupabaseNotConfigured)
+async def configuration_error(request: Request, exc: SupabaseNotConfigured):
+    logger.error("Supabase is not configured")
+    return JSONResponse(status_code=503, content={"detail": "Data service unavailable"})
+
+
+@app.exception_handler(httpx.HTTPError)
+@app.exception_handler(APIError)
+async def data_service_error(request: Request, exc: Exception):
+    # Do not log upstream response bodies or credentials.
+    logger.error("Data service request failed (%s)", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Data service unavailable"})
 
 
 # Configuración CORS para el frontend local.

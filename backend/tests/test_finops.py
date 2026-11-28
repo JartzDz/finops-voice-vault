@@ -85,10 +85,11 @@ def test_api_contracts_and_admin_guard():
     assert client.post('/api/v1/voice/command', json={'text': 'hola'}).status_code == 501
     assert client.get('/api/v1/vault/balance').status_code == 501
     assert client.get('/api/v1/vault/transactions').status_code == 501
-    body = {'department_id': str(uuid4()), 'amount': '1.00', 'idempotency_key': 'abc', 'confirmed': True}
+    body = {'department_id': str(uuid4()), 'amount': '1.00', 'idempotency_key': str(uuid4()), 'confirmed': True}
     assert client.post('/api/v1/vault/transfer', json=body).status_code == 501
+    assert client.post('/api/v1/vault/transfer', json={**body, 'idempotency_key': 'invalid'}).status_code == 422
     assert client.post('/api/v1/vault/transfer', json={**body, 'amount': '-1'}).status_code == 422
-    assert client.post('/api/v1/vault/freeze', json={'department_id': str(uuid4()), 'freeze': True, 'reason': 'demo', 'idempotency_key': 'a', 'confirmed': True}).status_code == 501
+    assert client.post('/api/v1/vault/freeze', json={'department_id': str(uuid4()), 'freeze': True, 'reason': 'demo', 'idempotency_key': str(uuid4()), 'confirmed': True}).status_code == 501
 
 
 def test_simulation_eligible_and_duplicate_savings():

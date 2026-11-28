@@ -19,7 +19,7 @@ class TransferRequest(BaseModel):
     department_id: UUID
     recommendation_id: UUID | None = None
     amount: Decimal = Field(gt=0)
-    idempotency_key: str = Field(min_length=1, max_length=200)
+    idempotency_key: UUID
     confirmed: bool
 
 
@@ -27,7 +27,7 @@ class FreezeRequest(BaseModel):
     department_id: UUID
     freeze: bool
     reason: str = Field(min_length=1, max_length=1000)
-    idempotency_key: str = Field(min_length=1, max_length=200)
+    idempotency_key: UUID
     confirmed: bool
 
 

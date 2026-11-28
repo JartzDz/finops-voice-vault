@@ -18,7 +18,7 @@ create table public.focus_cost_usage (
 create table public.resource_metrics (
  id uuid primary key default gen_random_uuid(), cost_usage_id uuid not null references public.focus_cost_usage(id),
  cpu_utilization numeric check (cpu_utilization between 0 and 100), is_attached boolean,
- observed_at timestamptz not null
+ observed_at timestamptz not null default now(), unique (cost_usage_id, observed_at)
 );
 create table public.recommendations (
  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments(id),
@@ -33,8 +33,9 @@ create table public.vault_transactions (
  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments(id),
  recommendation_id uuid references public.recommendations(id),
  action text not null check (action in ('transfer','freeze','unfreeze','deposit')),
- amount numeric, source_wallet text, destination_wallet text, idempotency_key text not null unique,
- tx_signature text, explorer_url text, status text not null default 'pending' check (status in ('pending','confirmed','failed')),
+ amount numeric not null default 0 check (amount >= 0), source_wallet text, destination_wallet text,
+ idempotency_key uuid not null default gen_random_uuid() unique,
+ tx_signature text unique, explorer_url text, status text not null default 'pending' check (status in ('pending','confirmed','failed')),
  created_at timestamptz not null default now(), confirmed_at timestamptz, error_message text
 );
 create index focus_cost_period_idx on public.focus_cost_usage (billing_period_start, department_id);

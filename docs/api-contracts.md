@@ -22,4 +22,6 @@ curl -X POST 'http://localhost:8000/api/v1/analyze?year=2026&month=11' -H "X-Adm
 curl -X POST 'http://localhost:8000/api/v1/simulate' -H 'Content-Type: application/json' -d '{"year":2026,"month":11,"recommendation_types":["underutilized_compute"],"projection_months":12}'
 ```
 
+Los contratos provisionales de transferencia y congelamiento exigen `idempotency_key` con formato UUID; antes aceptaban cadenas arbitrarias. Las solicitudes válidas siguen devolviendo 501 hasta que se implemente Vault. Errores conocidos de conectividad o acceso a datos devuelven 503 sin detalles internos.
+
 No introducir la clave administrativa en un frontend público, ni activar operaciones financieras por el campo `confirmed`: se requiere autorización independiente.
