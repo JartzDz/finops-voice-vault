@@ -1,25 +1,42 @@
-# Base de datos
+# Database
 
-Para una instalación nueva, revisar y aplicar `supabase/migrations/202611270001_initial.sql` en un proyecto Supabase vacío, por SQL Editor o CLI. Crea tablas, índices, RLS sin políticas públicas y cuatro departamentos. La clave de servicio del backend omite RLS: manténgala privada.
+Supabase PostgreSQL stores the FinOps reporting dataset, persisted recommendations, and Solana Vault audit trail. FastAPI accesses these tables through the Supabase SDK and PostgREST. The baseline enables row-level security on all five tables and declares no public policies. The backend uses its server-side Supabase service credential to access them.
 
-Para una base existente, **no aplicar el script de instalación nueva directamente**. Inspeccionar esquema, claves foráneas, políticas, datos, restricciones únicas e índices en PostgreSQL. En particular debe existir una restricción única sobre `recommendations.deduplication_key`, y ninguna restricción antigua debe impedir alertas de distintos meses. Revisar duplicados y nulos y crear una migración incremental específica tras respaldo y revisión. Se revisaron las columnas, restricciones, índices, RLS y políticas proporcionados por el equipo; las diferencias conocidas figuran abajo. No se ha modificado la instancia existente.
+## Data model
 
-La clave actual usa mes UTC, UUID de departamento, tipo y UUID de `cost_usage_id` (o `department` para presupuestos). El upsert ignora duplicados, conservando UUID, estado y valores anteriores: no recalcula recomendaciones persistidas. El análisis solo lectura no escribe. El seed hace upsert por UUID determinista y puede actualizar esos registros; no elimina otros datos. Solo se agregan costos en USD.
+| Table | Purpose and keys |
+| --- | --- |
+| `departments` | Department UUIDs, unique names, and monthly USD budgets. The baseline seeds Engineering, Data & AI, Operations, and Product. |
+| `focus_cost_usage` | Synthetic AWS and Azure billing records with FOCUS-inspired provider, service, resource, cost, currency, and billing and charge periods. Each row belongs to a department. |
+| `resource_metrics` | Timestamped CPU or disk attachment observations. The baseline enforces uniqueness on the cost record and observation timestamp. |
+| `recommendations` | Period-specific findings with department, optional cost row, type, severity, estimated monthly savings, and workflow status. A unique `deduplication_key` preserves one saved finding per rule and scope. |
+| `vault_transactions` | Department and optional recommendation references, action, exact decimal amount, wallet addresses, request UUID, Solana signature, Explorer URL, submission data, and status timestamps. |
 
-## Verificación automatizada
+## Migrations
 
-La suite normal es offline: `cd backend && python -m pytest -q`. Para verificar, sin escrituras, que las recomendaciones de noviembre existen y no presentan claves o UUID repetidos, configurar las credenciales del backend y ejecutar `FINOPS_TEST_SUPABASE_READONLY=1 python -m pytest -q tests/integration/test_supabase_readonly.py`. Esta comprobación no confirma las restricciones internas SQL ni demuestra idempotencia real bajo concurrencia. Las pruebas con un doble en memoria comprueban las llamadas del repositorio y la preservación de estados en ese modelo; no sustituyen una prueba de inserción contra una base aislada.
+The hackathon Supabase project uses the baseline tables and the applied Vault incremental migration. Live Devnet transfer, freeze, and unfreeze results are stored as confirmed rows.
 
-Para validar la migración y deduplicación concurrente sin tocar Supabase, ejecutar `python backend/scripts/test_postgres_migration.py` desde la raíz. Requiere Docker y la imagen `postgres:17-alpine`; crea y elimina su propio contenedor temporal. La prueba verifica PostgreSQL y la semántica de `ON CONFLICT`, no la API PostgREST de la instancia real.
+For a new Supabase project, apply these SQL files in order using the SQL Editor or a linked Supabase migration workflow.
 
-Para revisar la instancia existente, ejecutar `supabase/schema_audit.sql` en el SQL Editor: son consultas de solo lectura sobre tablas, columnas, RLS, restricciones, índices, políticas y claves duplicadas. La clave del SDK no permite por sí sola inspeccionar el catálogo SQL; es necesario acceder al editor o disponer de una conexión PostgreSQL. No ejecutar la migración de instalación nueva en la instancia existente.
+1. The baseline creates the tables, indexes, constraints, and demo department budgets. [Initial schema](../supabase/migrations/202611270001_initial.sql)
+2. The Vault migration preserves full token precision with unrestricted PostgreSQL `numeric` and adds `request_payload`, `signed_transaction`, and `last_valid_block_height`. It enforces completeness for signed reservations and reloads the PostgREST schema. [Vault idempotency migration](../supabase/migrations/202611280001_vault_idempotency.sql)
 
-## Hallazgos de la instancia existente (índices compartidos por el equipo)
+For an existing project, use the SQL audit to inspect the baseline before applying incremental migrations. Apply each migration once. The deployed baseline also enforces uniqueness on cost records by provider, resource, and period, and on recommendations by `(cost_usage_id, recommendation_type)`. The demo imports use a different cost UUID for each resource period, so saved findings remain separate by month. [Read-only schema audit](../supabase/schema_audit.sql)
 
-La instancia tiene un índice único sobre `recommendations.deduplication_key`, compatible con el objetivo del upsert. También tiene una restricción única sobre `(cost_usage_id, recommendation_type)`, ausente en la migración de instalación nueva. Esa restricción puede rechazar recomendaciones con el mismo registro de costo y tipo aunque sus claves de deduplicación difieran por período. El dataset actual genera un UUID de costo distinto por período, por lo que esta incompatibilidad potencial no explica un fallo en el escenario verificado. Para alertas presupuestarias `cost_usage_id` es nulo: la unicidad normal de PostgreSQL permite múltiples nulos; su separación por período depende de la clave de deduplicación.
+## Persistence and reconciliation
 
-No se ha modificado la restricción existente: antes de proponer una actualización, revisar datos, columnas, restricciones, RLS y políticas con `supabase/schema_audit.sql`, y decidir si se permite reutilizar un registro de costo entre períodos. La lista de índices no demuestra que no existan duplicados, que las columnas tengan las características esperadas o que RLS esté habilitado.
+- **Cost ingestion.** `python -m scripts.seed_data` upserts deterministic cost records and metrics for the demo. A rerun updates matching demo rows. Use a dedicated project or dataset when seeding.
+- **Recommendations.** The deduplication key combines the UTC reporting month, department UUID, rule type, and the cost record UUID or department-wide scope. Upsert ignores existing keys and preserves the recommendation UUID, status, and saved estimates. Dashboard analysis and scenario simulation are read-only.
+- **Vault reservations.** PostgreSQL enforces a unique `idempotency_key` UUID and a unique `tx_signature`. The backend commits the canonical request, signed transaction bytes, signature, and blockhash expiration height before broadcast. Identical retries reuse the saved reservation. A changed request under the same UUID returns HTTP `409`. Historical rows with no canonical payload remain in the audit trail and keep their UUIDs reserved.
+- **Vault finality.** Solana RPC reconciles the signature to a terminal status. A guarded update moves only a pending row to confirmed or failed. API amounts are read from PostgreSQL as text and returned as decimal strings.
 
-La auditoría compartida confirma RLS habilitado en las cinco tablas y ninguna política declarada; la consulta de duplicados y claves nulas no devolvió filas. El rol privilegiado del backend omite RLS. Las columnas y restricciones FinOps principales concuerdan con el flujo actual. La base existente contiene unicidad adicional para costos por proveedor/recurso/período y para recomendaciones por costo/tipo; la migración nueva no reproduce esas dos restricciones, diferencia intencional pendiente de decisión del equipo. También difieren algunas precisiones `numeric`, longitudes `varchar`, índices y la eliminación en cascada de métricas; no se inspeccionaron las precisiones ni longitudes en el resultado compartido.
+## Verification
 
-En Vault, la base exige un `idempotency_key` UUID único, `amount` con valor predeterminado cero y `tx_signature` único. Aplique la [migración incremental de Vault](../supabase/migrations/202611280001_vault_idempotency.sql) sobre la tabla existente. Agrega el payload, la transacción firmada y la altura de vencimiento del blockhash. Las filas anteriores permanecen en el historial. Sus UUID quedan reservados y devuelven 409 al intentar reutilizarlos, porque el payload original no está registrado.
+Run the backend test suite from `backend/`. The opt-in Supabase check reads the seeded dataset and verifies saved recommendation identities and analysis totals.
+
+```bash
+python -m pytest -q
+FINOPS_TEST_SUPABASE_READONLY=1 python -m pytest -q tests/integration/test_supabase_readonly.py
+```
+
+From the repository root, run `python backend/scripts/test_postgres_migration.py` with Docker and `postgres:17-alpine` to exercise the initial schema, RLS, and concurrent recommendation deduplication in disposable PostgreSQL. The Vault integration tests cover reservation-before-send, replay, conflicts, and finalized status updates. The live evidence links open the corresponding Devnet transactions. [Devnet evidence](../README.md#solana-devnet-evidence)
