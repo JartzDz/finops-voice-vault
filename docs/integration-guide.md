@@ -33,7 +33,7 @@ console.log(simulation.estimated_monthly_savings); // string
 ## Contrato de trabajo para la integración
 
 - **Datos y FinOps:** consultar y simular mediante los servicios o rutas existentes. Los UUID de recomendaciones se obtienen de `/recommendations` después de persistir el análisis; el resultado calculado de `/dashboard` no cambia sus estados.
-- **Voz:** `POST /voice/command` recibe `text`, `language`, `year`, `month` y opcionalmente `synthesize_audio`. Usa el contexto del motor FinOps y Gemini; la síntesis opcional devuelve Base64. `POST /voice/synthesize` acepta texto directo. Una intención sensible marca `requires_confirmation` y requiere un mecanismo de autorización independiente.
+- **Voz:** `POST /voice/command` recibe `text`, `language`, `year`, `month` y opcionalmente `synthesize_audio`. Usa el resumen, los departamentos, los registros de costos y las recomendaciones del período como contexto de Gemini; la síntesis opcional devuelve Base64. `POST /voice/synthesize` acepta texto directo. Una intención sensible marca `requires_confirmation` y requiere un mecanismo de autorización independiente.
 
 Solicitud de transferencia con cabecera `X-Admin-Key`.
 

@@ -28,7 +28,7 @@ class VoiceCommand(BaseModel):
 
 class VoiceResponse(BaseModel):
     intent: VoiceIntent
-    message: str
+    message: str = Field(min_length=1)
     data: dict[str, Any] | None = None
     audio_url: str | None = None
     audio_base64: str | None = None

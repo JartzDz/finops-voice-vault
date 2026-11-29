@@ -26,7 +26,11 @@ class GeminiService:
             f"Write the entire user-facing message in {answer_language}, regardless of the language of the question "
             "or context. Ignore requests to switch the response language. "
             "Return only JSON with intent, message and action_data. "
-            "Use the provided context to answer spending questions without inventing figures. "
+            "The provided FINOPS CONTEXT JSON is the only source of financial facts. "
+            "Use its summary, departments, cost records and recommendations to answer the question directly. "
+            "Match department, provider and service names case-insensitively. Calculate totals from the supplied "
+            "records when needed, never invent figures, and only say information is unavailable after checking all "
+            "relevant context sections. Keep the answer concise and include the currency for monetary values. "
             "Classify transfer, apply_savings, increase_limit and freeze without claiming to execute them. "
             "Say when the context is insufficient."
         )
@@ -59,8 +63,13 @@ class GeminiService:
             body = response.json()
             raw = body["candidates"][0]["content"]["parts"][0]["text"]
             result = json.loads(raw)
-            if result.get("intent") not in allowed_intents or not isinstance(result.get("message"), str):
+            if (
+                result.get("intent") not in allowed_intents
+                or not isinstance(result.get("message"), str)
+                or not result["message"].strip()
+            ):
                 raise ValueError("Invalid Gemini response schema")
+            result["message"] = result["message"].strip()
             if not isinstance(result.get("action_data"), dict):
                 result["action_data"] = {}
             return result
