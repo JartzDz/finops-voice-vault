@@ -1,50 +1,36 @@
-# Integración del equipo
+# Integration Guide
 
-## IA y voz
+## Connect the application
 
-`FinOpsEngine.analyze`, `FinOpsQueries` y `FinOpsSimulation.simulate` aceptan repositorios inyectables; usan los modelos de `app.schemas.finops`. Los proveedores de Gemini, ElevenLabs y Firecrawl están en `app/services/ai` y conectados a `voice/command`, `voice/synthesize` y `pricing/oracle`. La interpretación de voz nunca autoriza una operación financiera: confirmación y autorización deben verificarse por separado. Firecrawl consulta únicamente fuentes públicas. Configure las claves en variables de entorno según `backend/.env.example`.
+1. Use the migrated Supabase project or apply the baseline and Vault migrations to a new project. Configure the backend with the project's server-side Supabase credential and use the seed and recommendation scripts to populate a new demo dataset. [Database setup](database.md#migrations)
+2. Configure the FastAPI provider and Solana environment variables. Point the dashboard's public API base and the server-side Vault gateway at the same FastAPI instance. Use the same `ADMIN_API_KEY` in FastAPI and the gateway. [Environment variables](deployment.md)
+3. Open the dashboard in November 2026, run a scenario in **Optimization**, and sign in as an operator in **Solana Vault**. [Demo walkthrough](demo-guide.md)
 
-## Blockchain
+## FinOps reporting and simulation
 
-1. Aplique la [migración incremental de Vault](../supabase/migrations/202611280001_vault_idempotency.sql) en Supabase. Para una base vacía, primero aplique la migración inicial.
-2. Desde `backend/`, instale `requirements.txt` y configure las variables de `.env.example`. Wallet 1 requiere SOL de Devnet y su keypair en Base58 o como arreglo JSON de Solana CLI. Wallet 2 solo requiere su clave pública. El backend verifica el hash génesis del RPC.
-3. Desde `backend/`, ejecute `python -m scripts.setup_devnet_usdc`. El script crea en una sola transacción el mint SPL USDC-Test de seis decimales, sus metadatos y las dos cuentas asociadas, y acuña 500 USDC-Test en Wallet 1. Guarde el valor impreso de `SOLANA_USDC_MINT` en `.env`. Una segunda ejecución recupera el mint existente.
+Pass `year` and `month` to the FinOps reads and voice commands for the selected reporting period. Use department IDs from `GET /departments` and persisted recommendation IDs from `GET /recommendations`. Symbols such as currency and percentage formatting belong in the presentation layer. Keep decimal money values as strings at the API boundary.
 
-Wallet 1 firma y paga las comisiones. Para todos los departamentos, la fuente y el destino son las cuentas SPL asociadas de Wallet 1 y de Wallet 2, respectivamente, para `SOLANA_USDC_MINT`. `department_id` y el `recommendation_id` opcional vinculan el registro con FinOps. La dirección de destino se configura en el servidor.
+`GET /dashboard` computes a fresh summary. `POST /analyze` uses the administrative service header and persists recommendations. `POST /simulate` projects the eligible persisted recommendations for the requested period and returns current and projected spending, savings, and per-department budget utilization. Recommendation IDs, types, and department filters narrow the scenario. [HTTP contracts](api-contracts.md#finops)
 
-Wallet 1 también es la autoridad SPL de congelamiento del mint. El Kill-Switch congela las dos cuentas asociadas de USDC-Test, bloqueando transferencias y quema de esos tokens. `freeze: false` reactiva sus operaciones. El alcance se limita a esas dos cuentas SPL. `department_id` y `reason` quedan en la auditoría de Supabase.
+## Voice and pricing
 
-Genere un UUID por operación y conserve el payload para reintentos. Supabase reserva la clave de forma única junto con el payload y los bytes de la transacción firmada antes del envío. El servidor consulta el estado de esa firma y solo puede reenviar esos mismos bytes. Si el blockhash vence sin registro, verifique la firma y el saldo antes de iniciar otra operación con un UUID nuevo. [Confirmación y expiración en Solana](https://solana.com/developers/docs/core/transactions/confirmation)
+Send `text`, `language`, `year`, and `month` to `POST /voice/command`. The dashboard sends English prompts and supports browser speech recognition on HTTPS or localhost as well as typed input. Gemini receives the period summary, departments, cost records, and recommendations. If the response sets `requires_confirmation`, present the authorized operator workflow for a Vault action.
 
-## Frontend
+Set `synthesize_audio: true` to return audio with the voice response, or pass the response text to `POST /voice/synthesize` for on-demand playback. Decode `audio_base64` with the returned `audio_mime_type`. Use `POST /pricing/oracle` with a provider, service, and optional region to retrieve public rates through Firecrawl. Render provider links and the `retrieved_at` timestamp alongside extracted prices. [Copilot contracts](api-contracts.md#voice-and-pricing)
 
-Consuma `/api/v1` en el origen configurado. Los importes son cadenas y se pueden mostrar directamente o procesar con aritmética decimal. Maneje 202, 400, 403, 409, 422, 502, 503 y los fallos de red. Configure `CORS_ORIGINS` en el backend con el origen exacto de Vercel. La interfaz debe consultar las operaciones de Vault mediante un servicio de confianza que mantenga privada la clave administrativa. [Contratos HTTP](api-contracts.md)
+## Solana Devnet Vault
 
-```js
-const response = await fetch(`${API_BASE}/simulate`, {
-  method: 'POST', headers: {'Content-Type': 'application/json'},
-  body: JSON.stringify({year: 2026, month: 11, projection_months: 12})
-});
-if (!response.ok) throw new Error(`API: ${response.status}`);
-const simulation = await response.json();
-console.log(simulation.estimated_monthly_savings); // string
-```
+Wallet 1 signs, pays SOL fees, and controls minting and freeze authority for the demo mint it provisions. Wallet 2 has a public owner address. The backend derives both associated token accounts for `SOLANA_USDC_MINT` and uses the configured savings wallet as the single authorized transfer destination. Each write records the department and the optional linked recommendation. [Public Devnet addresses](../README.md#solana-devnet-evidence)
 
-## Contrato de trabajo para la integración
+For a new demo vault, fund Wallet 1 with Devnet SOL, configure the wallet keys and HTTPS RPC, and run `python -m scripts.setup_devnet_usdc` from `backend/`. The script provisions the six-decimal SPL mint, both associated token accounts, and the initial 500 USDC-Test supply in one transaction. Save the printed mint address in `SOLANA_USDC_MINT`. A rerun recovers the configured or deterministic mint. The established demo vault uses the public mint and savings wallet listed in the README.
 
-- **Datos y FinOps:** consultar y simular mediante los servicios o rutas existentes. Los UUID de recomendaciones se obtienen de `/recommendations` después de persistir el análisis; el resultado calculado de `/dashboard` no cambia sus estados.
-- **Voz:** `POST /voice/command` recibe `text`, `language`, `year`, `month` y opcionalmente `synthesize_audio`. Usa el resumen, los departamentos, los registros de costos y las recomendaciones del período como contexto de Gemini; la síntesis opcional devuelve Base64. `POST /voice/synthesize` acepta texto directo. Una intención sensible marca `requires_confirmation` y requiere un mecanismo de autorización independiente.
+The browser uses `/api/secure/vault` on its own origin. Sign in through the gateway for a signed 30-minute operator session. The gateway validates each allowed request and adds `X-Admin-Key` when calling FastAPI. The header and Solana signer stay server-side.
 
-Solicitud de transferencia con cabecera `X-Admin-Key`.
+- For a transfer, send `amount` as a positive string with up to six decimal places and submit an explicit confirmation. Use the department UUID from the reporting API.
+- For the Kill-Switch, send `freeze: true` to freeze both associated USDC-Test accounts and `freeze: false` to thaw them. Include a reason and use a separate UUID for each action.
+- Generate a UUID once per operation and preserve the payload for retries. A matching request reuses the reserved transaction. A conflicting payload under that UUID returns `409`.
+- Display the pending state for `202` and use transaction history or the same POST to reconcile it. Show the Explorer link returned by the backend and confirm the terminal `status`. If the blockhash expires with no recorded transaction, verify the signature and balances before submitting a new operation. [Vault contracts](api-contracts.md#vault) · [Solana confirmation and expiry](https://solana.com/developers/docs/core/transactions/confirmation)
 
-```json
-{
-  "department_id": "00000000-0000-4000-8000-000000000001",
-  "recommendation_id": null,
-  "amount": "25.00",
-  "idempotency_key": "00000000-0000-4000-8000-000000000002",
-  "confirmed": true
-}
-```
+## Dashboard integration
 
-Los UUID del ejemplo son ilustrativos; el cliente debe usar identificadores reales y una clave única por operación. Ningún ahorro estimado crea tokens ni autoriza una transferencia.
+Use `VITE_API_BASE_URL` for browser requests to FastAPI and `VITE_VAULT_GATEWAY_PATH=/api/secure` for the same-origin gateway. Include the dashboard origin in FastAPI's `CORS_ORIGINS`. The Vite dev server mounts the shared gateway locally and Vercel Functions mount it on HTTPS. The dashboard keeps unresolved mutation UUIDs and payloads in the current browser tab and offers **Retry original request**. [Deployment settings](deployment.md) · [Gateway contract](api-contracts.md#browser-vault-gateway)
