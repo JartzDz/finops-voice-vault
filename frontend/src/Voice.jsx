@@ -24,70 +24,100 @@ export default function Voice({ period }) {
   const [audioError, setAudioError] = useState(null)
   const recognition = useRef(null)
   const request = useRef(null)
+  const player = useRef(null)
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
 
   useEffect(() => () => {
     const recognizer = recognition.current
+    recognition.current = null
     if (recognizer) {
       recognizer.onend = recognizer.onresult = recognizer.onerror = null
       recognizer.abort()
     }
     request.current?.abort()
+    request.current = null
   }, [])
 
-  useEffect(() => () => {
-    if (audio) URL.revokeObjectURL(audio)
+  useEffect(() => {
+    if (!audio) return
+    const element = player.current
+    return () => {
+      element?.pause()
+      URL.revokeObjectURL(audio)
+    }
   }, [audio])
+
+  function resetQuestion() {
+    request.current?.abort()
+    request.current = null
+    player.current?.pause()
+    setText('')
+    setResponse(null)
+    setAudio(null)
+    setAudioBusy(false)
+    setError(null)
+    setMicError(null)
+    setAudioError(null)
+  }
 
   function toggleMicrophone() {
     if (recognition.current) {
       recognition.current.stop()
       return
     }
-    setMicError(null)
+    resetQuestion()
     const recognizer = new SpeechRecognition()
-    const prefix = text.trim()
     recognizer.lang = 'en-US'
     recognizer.interimResults = true
     recognizer.onresult = (event) => {
+      if (recognition.current !== recognizer) return
       const transcript = Array.from(event.results, (result) => result[0].transcript).join(' ').trim()
-      setText([prefix, transcript].filter(Boolean).join(' ').slice(0, 4000))
+      setText(transcript.slice(0, 4000))
     }
     recognizer.onerror = (event) => {
-      if (event.error !== 'aborted') setMicError(recognitionErrors[event.error] ?? 'Speech recognition failed. Try again or type your question.')
+      if (recognition.current === recognizer && event.error !== 'aborted') {
+        setMicError(recognitionErrors[event.error] ?? 'Speech recognition failed. Try again or type your question.')
+      }
     }
     recognizer.onend = () => {
+      if (recognition.current !== recognizer) return
       recognition.current = null
       setListening(false)
     }
+    recognition.current = recognizer
     try {
-      recognizer.start()
-      recognition.current = recognizer
       setListening(true)
+      recognizer.start()
     } catch {
+      recognition.current = null
+      setListening(false)
       setMicError('The microphone could not start. You can still type your question.')
     }
   }
 
   async function ask(event) {
     event.preventDefault()
-    if (!text.trim() || listening || busy || audioBusy) return
+    const question = text.trim()
+    if (!question || recognition.current || busy) return
+    resetQuestion()
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
-    setError(null)
-    setResponse(null)
-    setAudio(null)
-    setAudioError(null)
     try {
       const answer = await api.voiceCommand({
-        ...period, text: text.trim(), language: 'en', synthesize_audio: false,
+        ...period, text: question, language: 'en', synthesize_audio: false,
       }, controller.signal)
-      setResponse(answer)
+      if (!controller.signal.aborted) setResponse(answer)
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure.message)
+      if (!controller.signal.aborted) {
+        setText(text)
+        setError(failure.message)
+      }
     } finally {
-      if (!controller.signal.aborted) setBusy(false)
+      if (request.current === controller) {
+        request.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -99,13 +129,17 @@ export default function Voice({ period }) {
     setAudioError(null)
     try {
       const speech = await api.speech({ text: response.message.slice(0, 4000) }, controller.signal)
+      if (controller.signal.aborted) return
       const bytes = Uint8Array.from(atob(speech.audio_base64), (character) => character.charCodeAt(0))
       if (!bytes.length) throw new Error('ElevenLabs did not return audio.')
       setAudio(URL.createObjectURL(new Blob([bytes], { type: speech.audio_mime_type || 'audio/mpeg' })))
     } catch (failure) {
       if (!controller.signal.aborted) setAudioError(failure.message)
     } finally {
-      if (!controller.signal.aborted) setAudioBusy(false)
+      if (request.current === controller) {
+        request.current = null
+        setAudioBusy(false)
+      }
     }
   }
 
@@ -126,7 +160,7 @@ export default function Voice({ period }) {
       <form className="voice-form" onSubmit={ask}>
         <label htmlFor="voice-input" className="sr-only">Question or microphone transcript</label>
         <textarea id="voice-input" value={text} onChange={(event) => setText(event.target.value)} maxLength={4000} rows="2" placeholder="Where can we reduce cloud spend?" readOnly={listening} disabled={busy} required />
-        <button type="submit" className="button primary send-button" disabled={!text.trim() || listening || busy || audioBusy} aria-label="Send question">
+        <button type="submit" className="button primary send-button" disabled={!text.trim() || listening || busy} aria-label="Send question">
           {busy ? <LoaderCircle size={19} className="spin" /> : <Send size={18} />}
         </button>
       </form>
@@ -137,7 +171,7 @@ export default function Voice({ period }) {
           <div className="voice-response-label"><Sparkles size={16} /><strong>Assistant</strong><Badge>{readable(response.intent)}</Badge></div>
           <p>{response.message}</p>
           {response.requires_confirmation && <Notice tone="warning">This request requires a separate authorized action in the Vault or with your cloud administrator.</Notice>}
-          {audio ? <audio controls src={audio} aria-label="Assistant response from ElevenLabs" onError={() => { setAudio(null); setAudioError('The generated audio could not be played.') }} /> : (
+          {audio ? <audio ref={player} controls src={audio} aria-label="Assistant response from ElevenLabs" onError={() => { setAudio(null); setAudioError('The generated audio could not be played.') }} /> : (
             <button disabled={audioBusy} className="button secondary" type="button" onClick={generateAudio}>
               {audioBusy ? <LoaderCircle size={16} className="spin" /> : <Volume2 size={17} />}{audioBusy ? 'Generating audio…' : 'Listen with ElevenLabs'}
             </button>

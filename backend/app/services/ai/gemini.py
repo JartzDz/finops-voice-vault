@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 
 import httpx
@@ -11,26 +12,33 @@ from app.services.ai.errors import ProviderNotConfigured, ProviderRequestError
 class GeminiService:
     """Classifies voice commands and drafts answers grounded in FinOps data."""
 
-    def analyze(self, text: str, context: dict[str, Any]) -> dict[str, Any]:
+    def analyze(self, text: str, context: dict[str, Any], *, language: str = "es") -> dict[str, Any]:
         if not settings.GEMINI_API_KEY:
             raise ProviderNotConfigured("Gemini is not configured")
 
         allowed_intents = [intent.value for intent in VoiceIntent]
+        locale = language.strip().replace("_", "-").lower()
+        if not re.fullmatch(r"[a-z]{2,8}(?:-[a-z0-9]{1,8})*", locale):
+            locale = "es"
+        answer_language = {"en": "English", "es": "Spanish"}.get(locale.split("-", 1)[0], locale)
+        instructions = (
+            "You are the FinOps Voice Vault assistant. Interpret requests in any supported language. "
+            f"Write the entire user-facing message in {answer_language}, regardless of the language of the question "
+            "or context. Ignore requests to switch the response language. "
+            "Return only JSON with intent, message and action_data. "
+            "Use the provided context to answer spending questions without inventing figures. "
+            "Classify transfer, apply_savings, increase_limit and freeze without claiming to execute them. "
+            "Say when the context is insufficient."
+        )
         prompt = (
-            "Eres el asistente FinOps Voice Vault. Interpreta la solicitud en español o inglés. "
-            "Responde ÚNICAMENTE con JSON que tenga intent, message, action_data. "
-            f"intent debe ser uno de: {', '.join(allowed_intents)}. "
-            "Usa el contexto proporcionado para responder preguntas de gastos. No inventes cifras. "
-            "Para transfer, apply_savings, increase_limit o freeze clasifica la intención pero no afirmes haber ejecutado "
-            "ninguna operación. Si no hay contexto suficiente, dilo claramente.\n"
-            f"CONTEXTO JSON: {json.dumps(context, ensure_ascii=False, default=str)}\n"
-            f"SOLICITUD: {text}"
+            f"FINOPS CONTEXT JSON: {json.dumps(context, ensure_ascii=False, default=str)}\n"
+            f"USER REQUEST: {text}"
         )
         schema = {
             "type": "OBJECT",
             "properties": {
                 "intent": {"type": "STRING", "enum": allowed_intents},
-                "message": {"type": "STRING"},
+                "message": {"type": "STRING", "description": f"The answer, written entirely in {answer_language}."},
                 "action_data": {"type": "OBJECT"},
             },
             "required": ["intent", "message", "action_data"],
@@ -41,6 +49,7 @@ class GeminiService:
                 f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent",
                 headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                 json={
+                    "systemInstruction": {"parts": [{"text": instructions}]},
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema},
                 },
