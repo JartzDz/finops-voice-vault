@@ -28,7 +28,7 @@ def command(request: VoiceCommand):
             "currency": "USD",
             "disclaimer": "Ahorros estimados, no ejecutados.",
         }
-        result = GeminiService().analyze(request.text, context)
+        result = GeminiService().analyze(request.text, context, language=request.language)
     except ProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail="Voice AI is not configured") from exc
     except ProviderRequestError as exc:
