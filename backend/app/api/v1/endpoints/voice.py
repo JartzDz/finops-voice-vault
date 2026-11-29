@@ -13,6 +13,7 @@ from app.services.ai.elevenlabs import ElevenLabsService
 from app.services.ai.errors import ProviderNotConfigured, ProviderRequestError
 from app.services.ai.gemini import GeminiService
 from app.services.finops.engine import FinOpsEngine
+from app.services.finops.queries import FinOpsQueries
 
 router = APIRouter(prefix="/voice", tags=["Voice"])
 
@@ -22,8 +23,37 @@ def command(request: VoiceCommand):
     try:
         period_start = datetime(request.year, request.month, 1, tzinfo=timezone.utc)
         analysis = FinOpsEngine().analyze(period_start)
+        queries = FinOpsQueries()
+        departments = queries.get_departments(period_start)
+        costs = queries.get_costs(period_start)
+        department_names = {
+            str(department.id): department.name
+            for department in departments.departments
+        }
         context = {
             "summary": analysis.summary.model_dump(mode="json"),
+            "departments": [
+                department.model_dump(mode="json")
+                for department in departments.departments
+            ],
+            "costs": {
+                "total_records": costs.total_records,
+                "total_cost": str(costs.total_cost),
+                "records": [
+                    {
+                        "department_id": str(record.department_id),
+                        "department_name": department_names.get(str(record.department_id)),
+                        "provider_name": record.provider_name,
+                        "service_name": record.service_name,
+                        "service_category": record.service_category,
+                        "resource_id": record.resource_id,
+                        "resource_name": record.resource_name,
+                        "region_id": record.region_id,
+                        "effective_cost": str(record.effective_cost),
+                    }
+                    for record in costs.records
+                ],
+            },
             "recommendations": [item.model_dump(mode="json") for item in analysis.recommendations],
             "currency": "USD",
             "disclaimer": "Ahorros estimados, no ejecutados.",

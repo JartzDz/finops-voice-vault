@@ -26,6 +26,30 @@ def test_voice_command_tells_gemini_to_use_requested_language(monkeypatch, langu
         recommendations=[],
     )
     monkeypatch.setattr(voice, "FinOpsEngine", lambda: SimpleNamespace(analyze=lambda _: analysis))
+    department = SimpleNamespace(
+        id="11111111-1111-4111-8111-111111111111",
+        name="Data & AI",
+        model_dump=lambda **_: {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Data & AI",
+            "current_spending": "42.50",
+        },
+    )
+    cost = SimpleNamespace(
+        department_id=department.id,
+        provider_name="AWS",
+        service_name="Bedrock",
+        service_category="AI",
+        resource_id="bedrock-usage",
+        resource_name="Data & AI inference",
+        region_id="us-east-1",
+        effective_cost="42.50",
+    )
+    query_service = SimpleNamespace(
+        get_departments=lambda _: SimpleNamespace(departments=[department]),
+        get_costs=lambda _: SimpleNamespace(total_records=1, total_cost="42.50", records=[cost]),
+    )
+    monkeypatch.setattr(voice, "FinOpsQueries", lambda: query_service)
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "fixture-key")
 
     def generate(url, *, headers, json: dict, timeout):
@@ -36,6 +60,9 @@ def test_voice_command_tells_gemini_to_use_requested_language(monkeypatch, langu
         assert question in prompt
         assert question not in instruction
         assert '"total_cost": "100.00"' in prompt
+        assert '"name": "Data & AI"' in prompt
+        assert '"department_name": "Data & AI"' in prompt
+        assert '"effective_cost": "42.50"' in prompt
         schema = json["generationConfig"]["responseSchema"]
         assert schema["required"] == ["intent", "message", "action_data"]
         assert answer_language in schema["properties"]["message"]["description"]
